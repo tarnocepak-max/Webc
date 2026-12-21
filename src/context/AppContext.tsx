@@ -112,7 +112,10 @@ import {
 } from '../services/globalRealtimeSyncService';
 import {
   computeEffectiveUnreadCountsByTicket,
+  isTicketRefreshStillCurrent,
+  mergeTicketChatMetadataMonotonic,
   mergeTicketMessagesSafe,
+  syncTicketsMetadataFromMessages,
   toSafeMessageTimestampMs
 } from '../components/chat/liveChatStateHelpers';
 
@@ -1564,6 +1567,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   >(new Map());
   const typingExpiryTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const chatRefreshGlobalSeqRef = React.useRef<number>(0);
+  const chatRefreshSessionEpochRef = React.useRef<number>(0);
   const chatRefreshSeqByTicketRef = React.useRef<Map<string, number>>(new Map());
   const markingReadInFlightRef = React.useRef<Set<string>>(new Set());
   const locallyReadTicketIdsRef = React.useRef<Set<string>>(new Set());
@@ -2151,12 +2155,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               return;
             }
-            if (rec && rec.id) {
+            if (rec && rec.id && payload.eventType !== 'DELETE') {
               const incomingMsg: TicketMessage = { ...rec, deliveryStatus: rec.deliveryStatus || 'sent' };
               if (incomingMsg.id) {
                 knownChatMessageIdsRef.current.add(incomingMsg.id);
               }
+              const mergedMsgsSnapshot = mergeTicketMessagesSafe(ticketMessagesRef.current, [incomingMsg]);
               setTicketMessages(prev => mergeTicketMessagesSafe(prev, [incomingMsg]));
+              setTickets(prevTickets =>
+                syncTicketsMetadataFromMessages(prevTickets, [incomingMsg], mergedMsgsSnapshot)
+              );
               // Clear active typing indicator for sender of incoming message
               if (incomingMsg.ticketId && incomingMsg.senderId) {
                 setTypingByTicketId(prev => {
@@ -2732,6 +2740,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     failedMessagePayloadsRef.current.clear();
     unreadSummarySeqRef.current += 1;
     chatRefreshGlobalSeqRef.current += 1;
+    chatRefreshSessionEpochRef.current += 1;
+    chatRefreshSeqByTicketRef.current.clear();
 
     safeLocalStorageRemove(STORAGE_KEYS.MESSAGES);
     if (previousUid) {
@@ -3220,7 +3230,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           deltaMessages.forEach(m => {
             if (m?.id) knownChatMessageIdsRef.current.add(m.id);
           });
+          const mergedDeltaMsgsSnapshot = mergeTicketMessagesSafe(ticketMessagesRef.current, deltaMessages);
           setTicketMessages(prev => mergeTicketMessagesSafe(prev, deltaMessages));
+          setTickets(prevTickets =>
+            syncTicketsMetadataFromMessages(prevTickets, deltaMessages, mergedDeltaMsgsSnapshot)
+          );
           triggerDeliveryReceiptsForMessages(deltaMessages);
           void refreshLiveChatUnreadSummary();
           deltaMessages.slice(-10).forEach(dm => {
@@ -8923,20 +8937,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTicketMessages(prev => mergeTicketMessagesSafe(prev, [savedMessage]));
 
       if (json.ticket) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
+        setTickets(prev =>
+          prev.map(t => (t.id === ticketId ? mergeTicketChatMetadataMonotonic(t, json.ticket) : t))
+        );
       } else if (!json.deduplicated) {
         const now = savedMessage.timestamp || new Date().toISOString();
+        const fallbackSnippet =
+          text.trim() || (attachments.length > 0 ? `[Foto: ${attachments[0].fileName}]` : '');
         setTickets(prev =>
           prev.map(t =>
             t.id === ticketId
-              ? {
-                  ...t,
+              ? mergeTicketChatMetadataMonotonic(t, {
                   ...(effectiveCategory ? { chatCategory: effectiveCategory } : {}),
-                  chatMessagesCount: (t.chatMessagesCount || 0) + 1,
+                  chatMessagesCount: (Number(t.chatMessagesCount) || 0) + 1,
                   lastMessageAt: now,
-                  lastMessageSnippet: text.trim() || (attachments.length > 0 ? `[Foto: ${attachments[0].fileName}]` : ''),
+                  lastMessageSnippet: fallbackSnippet,
                   updatedAt: now
-                }
+                })
               : t
           )
         );
@@ -8966,7 +8983,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): Promise<{ success: boolean; error?: string; message?: TicketMessage; hasProgressTrigger?: boolean }> => {
     const saved = failedMessagePayloadsRef.current.get(localMessageId);
     if (!saved) {
-      const msg = ticketMessages.find(m => m.id === localMessageId);
+      const msg = ticketMessagesRef.current.find(m => m.id === localMessageId);
       if (!msg) return { success: false, error: 'Pesan untuk dikirim ulang tidak ditemukan.' };
       return sendTicketMessage(msg.ticketId, msg.text, msg.attachments || [], msg.category, {
         clientMessageId: msg.clientMessageId || localMessageId.replace(/^optimistic_/, '')
@@ -9138,6 +9155,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const matchedTicket = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
       const canonicalId = matchedTicket?.id || cleanId;
       const woUpper = String(matchedTicket?.woNumber || '').trim().toUpperCase();
+      const capturedSessionEpoch = chatRefreshSessionEpochRef.current;
       const reqSeq = ++chatRefreshGlobalSeqRef.current;
       chatRefreshSeqByTicketRef.current.set(canonicalId, reqSeq);
       const headers = getAuthHeaders();
@@ -9152,10 +9170,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           signal: options?.signal,
           fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
         });
-        if (options?.signal?.aborted || apiRes.cancelled) {
-          return { ok: false, aborted: true, messages: [], hasProgressTrigger: false };
-        }
-        if (chatRefreshSeqByTicketRef.current.get(canonicalId) !== reqSeq) {
+        if (
+          !isTicketRefreshStillCurrent({
+            signalAborted: options?.signal?.aborted,
+            apiCancelled: apiRes.cancelled,
+            capturedSessionEpoch,
+            currentSessionEpoch: chatRefreshSessionEpochRef.current,
+            latestSeqForTicket: chatRefreshSeqByTicketRef.current.get(canonicalId),
+            requestSeq: reqSeq
+          })
+        ) {
           return { ok: false, aborted: true, messages: [], hasProgressTrigger: false };
         }
 
@@ -9191,12 +9215,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         triggerDeliveryReceiptsForMessages(fetchedMsgs);
         return {
           ok: true,
-          aborted: reqSeq !== chatRefreshGlobalSeqRef.current,
+          aborted: false,
           messages: fetchedMsgs,
           hasProgressTrigger: Boolean(data.hasProgressTrigger)
         };
       } catch (err: any) {
-        if (options?.signal?.aborted || err?.name === 'AbortError') {
+        if (
+          options?.signal?.aborted ||
+          err?.name === 'AbortError' ||
+          capturedSessionEpoch !== chatRefreshSessionEpochRef.current ||
+          chatRefreshSeqByTicketRef.current.get(canonicalId) !== reqSeq
+        ) {
           return { ok: false, aborted: true, messages: [], hasProgressTrigger: false };
         }
         return {

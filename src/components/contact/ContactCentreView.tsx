@@ -38,6 +38,7 @@ import { LiveChatHeader, LiveChatHeaderMenuItem } from '../chat/LiveChatHeader';
 import { LiveChatMessageStream } from '../chat/LiveChatMessageStream';
 import { LiveChatComposer } from '../chat/LiveChatComposer';
 import {
+  createPreviewUrlRegistry,
   isTicketVisibleInContactCentreQueue,
   matchesContactCentreSearch,
   toSafeMessageTimestampMs
@@ -171,6 +172,11 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const prevMsgCountRef = useRef(0);
   const draftsByTicketRef = useRef<Map<string, { text: string; attachments: ChatAttachment[] }>>(new Map());
   const prevActiveTicketIdRef = useRef<string>('');
+  const currentActiveTicketIdRef = useRef<string>('');
+  const inputTextRef = useRef<string>(inputText);
+  const pendingAttachmentsRef = useRef<ChatAttachment[]>(pendingAttachments);
+  const isMountedRef = useRef<boolean>(true);
+  const previewUrlRegistryRef = useRef(createPreviewUrlRegistry());
   const typingThrottleRef = useRef<number>(0);
   const typingIdleTimerRef = useRef<number | null>(null);
   const [showNewMessageJump, setShowNewMessageJump] = useState(false);
@@ -376,6 +382,55 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     return getMessagesForTicket(activeTicket.id);
   }, [activeTicket, getMessagesForTicket, ticketMessages]);
 
+  currentActiveTicketIdRef.current = activeTicket?.id || '';
+  inputTextRef.current = inputText;
+  pendingAttachmentsRef.current = pendingAttachments;
+
+  const isPreviewUrlStillReferenced = useCallback((url: string, excludeAttachmentIds?: Set<string>): boolean => {
+    const matches = (a: ChatAttachment) =>
+      a.url === url && (!excludeAttachmentIds || !excludeAttachmentIds.has(a.id));
+    if (pendingAttachmentsRef.current.some(matches)) return true;
+    for (const draft of draftsByTicketRef.current.values()) {
+      if (draft.attachments.some(matches)) return true;
+    }
+    return false;
+  }, []);
+
+  const applyDraftAttachmentUpdate = useCallback(
+    (targetTicketId: string, updater: (list: ChatAttachment[]) => ChatAttachment[]) => {
+      if (!isMountedRef.current) return;
+      if (currentActiveTicketIdRef.current === targetTicketId) {
+        setPendingAttachments(prev => {
+          const next = updater(prev);
+          pendingAttachmentsRef.current = next;
+          const currentDraft = draftsByTicketRef.current.get(targetTicketId);
+          draftsByTicketRef.current.set(targetTicketId, {
+            text: currentDraft?.text ?? inputTextRef.current,
+            attachments: next
+          });
+          return next;
+        });
+      } else {
+        const existingDraft = draftsByTicketRef.current.get(targetTicketId);
+        if (existingDraft) {
+          draftsByTicketRef.current.set(targetTicketId, {
+            ...existingDraft,
+            attachments: updater(existingDraft.attachments)
+          });
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      previewUrlRegistryRef.current.revokeAll();
+    };
+  }, []);
+
   // Fresh authoritative fetch when active conversation changes or SSE reconnects (with AbortController + request sequence guard)
   useEffect(() => {
     const targetId = activeTicket?.id;
@@ -391,8 +446,9 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     setActiveMessagesError(null);
 
     void refreshMessagesForTicket(targetId, { signal: controller.signal }).then(res => {
-      if (controller.signal.aborted || res.aborted || seq !== activeFetchSeqRef.current) return;
+      if (controller.signal.aborted || seq !== activeFetchSeqRef.current) return;
       setIsLoadingActiveMessages(false);
+      if (res.aborted) return;
       if (res.ok === false) {
         setActiveMessagesError(res.error || 'Gagal memuat percakapan dari server.');
       } else {
@@ -436,7 +492,10 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     const nextId = activeTicket?.id || '';
     const prevId = prevActiveTicketIdRef.current;
     if (prevId && prevId !== nextId) {
-      draftsByTicketRef.current.set(prevId, { text: inputText, attachments: pendingAttachments });
+      draftsByTicketRef.current.set(prevId, {
+        text: inputTextRef.current,
+        attachments: pendingAttachmentsRef.current
+      });
       const restored = nextId ? draftsByTicketRef.current.get(nextId) : undefined;
       setInputText(restored?.text || '');
       setPendingAttachments(restored?.attachments || []);
@@ -570,6 +629,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0 || !activeTicket) return;
 
+    const targetTicketId = activeTicket.id;
     Array.from(files).forEach(file => {
       const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
       if (!validTypes.includes(file.type)) {
@@ -583,7 +643,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
       const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       const localPreviewUrl = URL.createObjectURL(file);
-      setPendingAttachments(prev => [
+      previewUrlRegistryRef.current.track(localPreviewUrl);
+      applyDraftAttachmentUpdate(targetTicketId, prev => [
         ...prev,
         {
           id: tempId,
@@ -596,22 +657,34 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         }
       ]);
 
-      uploadChatAttachment(activeTicket.id, file)
+      uploadChatAttachment(targetTicketId, file)
         .then(res => {
+          if (!isMountedRef.current) {
+            previewUrlRegistryRef.current.revoke(localPreviewUrl);
+            return;
+          }
           if (res.success && res.attachment) {
-            setPendingAttachments(prev =>
-              prev.map(att => (att.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : att))
-            );
+            applyDraftAttachmentUpdate(targetTicketId, prev => {
+              if (!prev.some(att => att.id === tempId)) return prev;
+              return prev.map(att => (att.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : att));
+            });
+            if (res.attachment.url !== localPreviewUrl) {
+              const excludeIds = new Set([tempId]);
+              previewUrlRegistryRef.current.revokeIfUnused(localPreviewUrl, u =>
+                isPreviewUrlStillReferenced(u, excludeIds)
+              );
+            }
             toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Foto Siap');
           } else {
-            setPendingAttachments(prev =>
+            applyDraftAttachmentUpdate(targetTicketId, prev =>
               prev.map(att => (att.id === tempId ? { ...att, uploadStatus: 'failed', error: res.error } : att))
             );
             toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
           }
         })
         .catch(() => {
-          setPendingAttachments(prev =>
+          if (!isMountedRef.current) return;
+          applyDraftAttachmentUpdate(targetTicketId, prev =>
             prev.map(att => (att.id === tempId ? { ...att, uploadStatus: 'failed', error: 'Koneksi gagal' } : att))
           );
           toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
@@ -621,6 +694,22 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
+
+  const handleRemovePendingAttachment = useCallback(
+    (id: string) => {
+      const targetTicketId = currentActiveTicketIdRef.current;
+      const removed = pendingAttachmentsRef.current.find(a => a.id === id);
+      applyDraftAttachmentUpdate(targetTicketId, prev => prev.filter(a => a.id !== id));
+      if (removed?.url) {
+        const excludeIds = new Set([id]);
+        previewUrlRegistryRef.current.revokeIfUnused(removed.url, u =>
+          isPreviewUrlStillReferenced(u, excludeIds)
+        );
+        setZoomImage(prev => (prev === removed.url ? null : prev));
+      }
+    },
+    [applyDraftAttachmentUpdate, isPreviewUrlStillReferenced]
+  );
 
   const hasUploadingAttachment = pendingAttachments.some(att => att.uploadStatus === 'uploading');
   const readyAttachments = pendingAttachments.filter(att => att.uploadStatus !== 'failed');
@@ -672,26 +761,61 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
       if (!inputText.trim() && readyAttachments.length === 0) return;
 
+      const sendTicketId = activeTicket.id;
+      const sentText = inputText.trim();
+      const sentAttachments = readyAttachments;
+      const sentAttachmentIds = new Set(sentAttachments.map(a => a.id));
+
       if (typingIdleTimerRef.current) window.clearTimeout(typingIdleTimerRef.current);
-      sendTypingIndicator(activeTicket.id, false).catch(() => {});
+      sendTypingIndicator(sendTicketId, false).catch(() => {});
 
       setIsSubmitting(true);
       try {
         const chosenCategory = hasValidSelectedCategory ? selectedCategory.trim() : undefined;
 
-        const res = await sendTicketMessage(activeTicket.id, inputText.trim(), readyAttachments, chosenCategory);
+        const res = await sendTicketMessage(sendTicketId, sentText, sentAttachments, chosenCategory);
 
         if (res.success) {
-          setInputText('');
-          setPendingAttachments([]);
-          draftsByTicketRef.current.delete(activeTicket.id);
-          setErrorMessage(null);
+          if (currentActiveTicketIdRef.current === sendTicketId) {
+            setInputText('');
+            setPendingAttachments(prev => {
+              const next = prev.filter(att => !sentAttachmentIds.has(att.id));
+              pendingAttachmentsRef.current = next;
+              return next;
+            });
+            draftsByTicketRef.current.delete(sendTicketId);
+            setErrorMessage(null);
+          } else {
+            const otherDraft = draftsByTicketRef.current.get(sendTicketId);
+            if (otherDraft) {
+              const remaining = otherDraft.attachments.filter(att => !sentAttachmentIds.has(att.id));
+              if (otherDraft.text.trim() === sentText && remaining.length === 0) {
+                draftsByTicketRef.current.delete(sendTicketId);
+              } else {
+                draftsByTicketRef.current.set(sendTicketId, {
+                  text: otherDraft.text.trim() === sentText ? '' : otherDraft.text,
+                  attachments: remaining
+                });
+              }
+            }
+          }
+          sentAttachments.forEach(att => {
+            if (att.url) {
+              previewUrlRegistryRef.current.revokeIfUnused(att.url, u =>
+                isPreviewUrlStillReferenced(u, sentAttachmentIds)
+              );
+            }
+          });
         } else {
-          setErrorMessage(res.error || 'Gagal mengirim pesan.');
+          if (currentActiveTicketIdRef.current === sendTicketId) {
+            setErrorMessage(res.error || 'Gagal mengirim pesan.');
+          }
           toast.error(res.error || 'Gagal mengirim pesan.', 'Error');
         }
       } finally {
-        setIsSubmitting(false);
+        if (isMountedRef.current) {
+          setIsSubmitting(false);
+        }
       }
     },
     [
@@ -705,7 +829,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       readyAttachments,
       sendTicketMessage,
       sendTypingIndicator,
-      toast
+      toast,
+      isPreviewUrlStillReferenced
     ]
   );
 
@@ -1335,7 +1460,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     isSubmitting={isSubmitting}
                     pendingAttachments={pendingAttachments}
                     onFileSelect={handleFileSelect}
-                    onRemoveAttachment={id => setPendingAttachments(prev => prev.filter(a => a.id !== id))}
+                    onRemoveAttachment={handleRemovePendingAttachment}
                     fileInputRef={fileInputRef}
                     cameraInputRef={cameraInputRef}
                     textareaRef={composerRef}

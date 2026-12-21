@@ -31,6 +31,9 @@ export interface FloatingLiveChatModalProps {
   onRemoveAttachment: (id: string) => void;
   onSendMessage: (e?: React.FormEvent, directText?: string) => void;
   onZoomImage: (url: string) => void;
+  isLoadingMessages?: boolean;
+  messagesError?: string | null;
+  onRetryLoadMessages?: () => void;
 }
 
 export const FloatingLiveChatModal: React.FC<FloatingLiveChatModalProps> = ({

@@ -38,6 +38,9 @@ interface FullviewLiveChatSectionProps {
   onRemoveAttachment: (id: string) => void;
   onSendMessage: (e?: React.FormEvent, directText?: string) => void;
   onZoomImage: (url: string) => void;
+  isLoadingMessages?: boolean;
+  messagesError?: string | null;
+  onRetryLoadMessages?: () => void;
 }
 
 export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = ({
@@ -64,7 +67,10 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
   onAttachFile,
   onRemoveAttachment,
   onSendMessage,
-  onZoomImage
+  onZoomImage,
+  isLoadingMessages,
+  messagesError,
+  onRetryLoadMessages
 }) => {
   const {
     realtimeConnectionState,
@@ -194,6 +200,9 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
         onZoomImage={onZoomImage}
         onRetryMessage={retryTicketMessage}
         activeTypers={activeTypers}
+        isLoadingMessages={isLoadingMessages}
+        messagesError={messagesError}
+        onRetryLoadMessages={onRetryLoadMessages}
       />
 
       <LiveChatComposer

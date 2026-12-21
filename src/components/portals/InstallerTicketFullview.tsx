@@ -101,6 +101,7 @@ import { PhotoLightboxModal } from './fullview/PhotoLightboxModal';
 import { CompletedStatusModal } from './fullview/CompletedStatusModal';
 import { UnsuccessStatusModal } from './fullview/UnsuccessStatusModal';
 import { FloatingLiveChatModal } from './fullview/FloatingLiveChatModal';
+import { createPreviewUrlRegistry } from '../chat/liveChatStateHelpers';
 import {
   extractCustomerContacts,
   extractLocationExtraMeta,
@@ -156,6 +157,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 }) => {
   const {
     tickets,
+    scopedTickets,
     saveProgressReport,
     uploadWoPhotoEvidence,
     updateWoPhotoEvidenceMetadata,
@@ -163,6 +165,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     currentUser,
     getMessagesForTicket,
     refreshMessagesForTicket,
+    liveChatReconnectVersion,
     sendTicketMessage,
     sendTypingIndicator,
     uploadChatAttachment,
@@ -1288,16 +1291,131 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [isChatActive, setIsChatActive] = useState(false);
+  const [isLoadingChatMessages, setIsLoadingChatMessages] = useState(false);
+  const [chatMessagesLoadError, setChatMessagesLoadError] = useState<string | null>(null);
+  const [chatMessagesRetryNonce, setChatMessagesRetryNonce] = useState(0);
 
   const chatFileInputRef = useRef<HTMLInputElement>(null);
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
   const chatSectionRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
+  const chatFetchSeqRef = useRef<number>(0);
+  const chatDraftsByTicketRef = useRef<Map<string, { text: string; attachments: ChatAttachment[] }>>(new Map());
+  const prevChatTicketIdRef = useRef<string>(activeTicket.id);
+  const currentChatTicketIdRef = useRef<string>(activeTicket.id);
+  const chatInputTextRef = useRef<string>(chatInputText);
+  const chatAttachmentsRef = useRef<ChatAttachment[]>(chatAttachments);
+  const isChatMountedRef = useRef<boolean>(true);
+  const chatPreviewUrlRegistryRef = useRef(createPreviewUrlRegistry());
+
+  currentChatTicketIdRef.current = activeTicket.id;
+  chatInputTextRef.current = chatInputText;
+  chatAttachmentsRef.current = chatAttachments;
+
+  const isChatPreviewUrlStillReferenced = (url: string, excludeAttachmentIds?: Set<string>): boolean => {
+    const matches = (a: ChatAttachment) =>
+      a.url === url && (!excludeAttachmentIds || !excludeAttachmentIds.has(a.id));
+    if (chatAttachmentsRef.current.some(matches)) return true;
+    for (const draft of chatDraftsByTicketRef.current.values()) {
+      if (draft.attachments.some(matches)) return true;
+    }
+    return false;
+  };
+
+  const applyChatDraftAttachmentUpdate = (
+    targetTicketId: string,
+    updater: (list: ChatAttachment[]) => ChatAttachment[]
+  ) => {
+    if (!isChatMountedRef.current) return;
+    if (currentChatTicketIdRef.current === targetTicketId) {
+      setChatAttachments(prev => {
+        const next = updater(prev);
+        chatAttachmentsRef.current = next;
+        const currentDraft = chatDraftsByTicketRef.current.get(targetTicketId);
+        chatDraftsByTicketRef.current.set(targetTicketId, {
+          text: currentDraft?.text ?? chatInputTextRef.current,
+          attachments: next
+        });
+        return next;
+      });
+    } else {
+      const existingDraft = chatDraftsByTicketRef.current.get(targetTicketId);
+      if (existingDraft) {
+        chatDraftsByTicketRef.current.set(targetTicketId, {
+          ...existingDraft,
+          attachments: updater(existingDraft.attachments)
+        });
+      }
+    }
+  };
 
   useEffect(() => {
-    setIsChatActive(false);
-    void refreshMessagesForTicket(activeTicket.id);
-  }, [activeTicket.id, refreshMessagesForTicket]);
+    isChatMountedRef.current = true;
+    return () => {
+      isChatMountedRef.current = false;
+      chatPreviewUrlRegistryRef.current.revokeAll();
+    };
+  }, []);
+
+  useEffect(() => {
+    const prevId = prevChatTicketIdRef.current;
+    if (prevId && prevId !== activeTicket.id) {
+      chatDraftsByTicketRef.current.set(prevId, {
+        text: chatInputTextRef.current,
+        attachments: chatAttachmentsRef.current
+      });
+      const restored = chatDraftsByTicketRef.current.get(activeTicket.id);
+      setChatInputText(restored?.text || '');
+      setChatAttachments(restored?.attachments || []);
+      setIsChatActive(false);
+    } else if (!prevId) {
+      setIsChatActive(false);
+    }
+    prevChatTicketIdRef.current = activeTicket.id;
+  }, [activeTicket.id]);
+
+  useEffect(() => {
+    chatDraftsByTicketRef.current.set(activeTicket.id, {
+      text: chatInputText,
+      attachments: chatAttachments
+    });
+  }, [activeTicket.id, chatInputText, chatAttachments]);
+
+  const isChatTicketAccessible = useMemo(() => {
+    if (!activeTicket?.id || activeTicket.isDeleted || activeTicket.isArchived) return false;
+    if (scopedTickets.length > 0) {
+      return scopedTickets.some(t => t.id === activeTicket.id && !t.isDeleted && !t.isArchived);
+    }
+    return true;
+  }, [activeTicket?.id, activeTicket?.isDeleted, activeTicket?.isArchived, scopedTickets]);
+
+  useEffect(() => {
+    if (!isChatTicketAccessible || !activeTicket?.id) {
+      setIsLoadingChatMessages(false);
+      setChatMessagesLoadError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const seq = ++chatFetchSeqRef.current;
+    setIsLoadingChatMessages(true);
+    setChatMessagesLoadError(null);
+
+    void refreshMessagesForTicket(activeTicket.id, { signal: controller.signal }).then(res => {
+      if (controller.signal.aborted || seq !== chatFetchSeqRef.current) return;
+      setIsLoadingChatMessages(false);
+      if (res.aborted) return;
+      if (res.ok === false) {
+        setChatMessagesLoadError(res.error || 'Gagal memuat percakapan dari server.');
+      } else {
+        setChatMessagesLoadError(null);
+      }
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeTicket?.id, isChatTicketAccessible, liveChatReconnectVersion, chatMessagesRetryNonce, refreshMessagesForTicket]);
 
   useEffect(() => {
     const existing = String(activeTicket.chatCategory || '').trim();
@@ -1380,9 +1498,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       return;
     }
 
+    const targetTicketId = activeTicket.id;
     const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
     const localPreviewUrl = URL.createObjectURL(file);
-    setChatAttachments(prev => [
+    chatPreviewUrlRegistryRef.current.track(localPreviewUrl);
+    applyChatDraftAttachmentUpdate(targetTicketId, prev => [
       ...prev,
       {
         id: tempId,
@@ -1395,22 +1515,34 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       }
     ]);
 
-    uploadChatAttachment(activeTicket.id, file)
+    uploadChatAttachment(targetTicketId, file)
       .then(res => {
+        if (!isChatMountedRef.current) {
+          chatPreviewUrlRegistryRef.current.revoke(localPreviewUrl);
+          return;
+        }
         if (res.success && res.attachment) {
-          setChatAttachments(prev =>
-            prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a))
-          );
+          applyChatDraftAttachmentUpdate(targetTicketId, prev => {
+            if (!prev.some(a => a.id === tempId)) return prev;
+            return prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a));
+          });
+          if (res.attachment.url !== localPreviewUrl) {
+            const excludeIds = new Set([tempId]);
+            chatPreviewUrlRegistryRef.current.revokeIfUnused(localPreviewUrl, u =>
+              isChatPreviewUrlStillReferenced(u, excludeIds)
+            );
+          }
           toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Lampiran Ditambahkan');
         } else {
-          setChatAttachments(prev =>
+          applyChatDraftAttachmentUpdate(targetTicketId, prev =>
             prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: res.error } : a))
           );
           toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
         }
       })
       .catch(() => {
-        setChatAttachments(prev =>
+        if (!isChatMountedRef.current) return;
+        applyChatDraftAttachmentUpdate(targetTicketId, prev =>
           prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: 'Upload gagal' } : a))
         );
         toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
@@ -1429,7 +1561,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   };
 
   const handleRemoveAttachment = (id: string) => {
-    setChatAttachments(prev => prev.filter(a => a.id !== id));
+    const targetTicketId = currentChatTicketIdRef.current;
+    const removed = chatAttachmentsRef.current.find(a => a.id === id);
+    applyChatDraftAttachmentUpdate(targetTicketId, prev => prev.filter(a => a.id !== id));
+    if (removed?.url) {
+      const excludeIds = new Set([id]);
+      chatPreviewUrlRegistryRef.current.revokeIfUnused(removed.url, u =>
+        isChatPreviewUrlStillReferenced(u, excludeIds)
+      );
+      setLightboxState(prev => (prev?.url === removed.url ? null : prev));
+    }
   };
 
   const handleSendChatMessage = async (e?: React.FormEvent, directText?: string) => {
@@ -1452,8 +1593,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       return;
     }
 
+    const sendTicketId = activeTicket.id;
+    const sentText = text.trim();
+    const sentAttachmentIds = new Set(readyAttachments.map(a => a.id));
+
     if (fullviewTypingIdleTimerRef.current) window.clearTimeout(fullviewTypingIdleTimerRef.current);
-    sendTypingIndicator(activeTicket.id, false).catch(() => {});
+    sendTypingIndicator(sendTicketId, false).catch(() => {});
 
     setIsChatActive(true);
     setIsSendingChat(true);
@@ -1461,22 +1606,57 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
     try {
       const res = await sendTicketMessage(
-        activeTicket.id,
-        text.trim(),
+        sendTicketId,
+        sentText,
         readyAttachments,
         hasValidCat ? cleanCat : undefined
       );
       if (res.success) {
-        setChatInputText('');
-        setChatAttachments([]);
+        if (currentChatTicketIdRef.current === sendTicketId) {
+          setChatInputText('');
+          setChatAttachments(prev => {
+            const next = prev.filter(a => !sentAttachmentIds.has(a.id));
+            chatAttachmentsRef.current = next;
+            return next;
+          });
+          chatDraftsByTicketRef.current.delete(sendTicketId);
+        } else {
+          const otherDraft = chatDraftsByTicketRef.current.get(sendTicketId);
+          if (otherDraft) {
+            const remaining = otherDraft.attachments.filter(a => !sentAttachmentIds.has(a.id));
+            if (otherDraft.text.trim() === sentText && remaining.length === 0) {
+              chatDraftsByTicketRef.current.delete(sendTicketId);
+            } else {
+              chatDraftsByTicketRef.current.set(sendTicketId, {
+                text: otherDraft.text.trim() === sentText ? '' : otherDraft.text,
+                attachments: remaining
+              });
+            }
+          }
+        }
+        readyAttachments.forEach(a => {
+          if (a.url) {
+            chatPreviewUrlRegistryRef.current.revokeIfUnused(a.url, u =>
+              isChatPreviewUrlStillReferenced(u, sentAttachmentIds)
+            );
+          }
+        });
       } else {
         const err = res.error || 'Gagal mengirim pesan chat.';
-        setChatError(err);
+        if (currentChatTicketIdRef.current === sendTicketId) {
+          setChatError(err);
+          setTimeout(() => {
+            if (isChatMountedRef.current && currentChatTicketIdRef.current === sendTicketId) {
+              setChatError(null);
+            }
+          }, 4000);
+        }
         toast.error(err, 'Chat Gagal');
-        setTimeout(() => setChatError(null), 4000);
       }
     } finally {
-      setIsSendingChat(false);
+      if (isChatMountedRef.current) {
+        setIsSendingChat(false);
+      }
     }
   };
 
@@ -3388,6 +3568,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         onRemoveAttachment={handleRemoveAttachment}
         onSendMessage={handleSendChatMessage}
         onZoomImage={url => setLightboxState({ url })}
+        isLoadingMessages={isLoadingChatMessages}
+        messagesError={chatMessagesLoadError}
+        onRetryLoadMessages={() => setChatMessagesRetryNonce(n => n + 1)}
       />
 
       {/* ============================================================== */}

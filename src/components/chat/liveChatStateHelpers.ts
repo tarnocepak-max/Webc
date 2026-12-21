@@ -325,3 +325,233 @@ export function computeEffectiveUnreadCountsByTicket(params: {
 
   return map;
 }
+
+export function isTicketRefreshStillCurrent(params: {
+  signalAborted?: boolean;
+  apiCancelled?: boolean;
+  capturedSessionEpoch: number;
+  currentSessionEpoch: number;
+  latestSeqForTicket: number | undefined;
+  requestSeq: number;
+}): boolean {
+  if (params.signalAborted || params.apiCancelled) return false;
+  if (params.capturedSessionEpoch !== params.currentSessionEpoch) return false;
+  return params.latestSeqForTicket === params.requestSeq;
+}
+
+export function formatMessageMetadataSnippet(msg: Partial<TicketMessage> | null | undefined): string {
+  const text = String(msg?.text || '').trim();
+  if (text) return text;
+  const firstAtt =
+    Array.isArray(msg?.attachments) && msg.attachments.length > 0 ? msg.attachments[0] : null;
+  if (firstAtt?.fileName) return `[Foto: ${firstAtt.fileName}]`;
+  if (firstAtt) return '[Foto]';
+  return '';
+}
+
+export function mergeTicketChatMetadataMonotonic(
+  existing: Ticket,
+  incoming: Partial<Ticket>
+): Ticket {
+  const existingCount = Math.max(0, Number(existing.chatMessagesCount) || 0);
+  const incomingCount =
+    incoming.chatMessagesCount !== undefined ? Math.max(0, Number(incoming.chatMessagesCount) || 0) : existingCount;
+
+  const existingLastMs = toSafeMessageTimestampMs(existing.lastMessageAt);
+  const incomingLastMs = toSafeMessageTimestampMs(incoming.lastMessageAt);
+
+  const shouldTakeIncomingLast =
+    incomingLastMs > existingLastMs ||
+    (incomingLastMs === existingLastMs &&
+      incomingLastMs > 0 &&
+      !String(existing.lastMessageSnippet || '').trim() &&
+      Boolean(String(incoming.lastMessageSnippet || '').trim()));
+
+  return {
+    ...existing,
+    ...incoming,
+    chatMessagesCount: Math.max(existingCount, incomingCount),
+    lastMessageAt:
+      incomingLastMs > existingLastMs ? incoming.lastMessageAt : existing.lastMessageAt ?? incoming.lastMessageAt,
+    lastMessageSnippet: shouldTakeIncomingLast
+      ? incoming.lastMessageSnippet ?? existing.lastMessageSnippet
+      : existing.lastMessageSnippet
+  };
+}
+
+/**
+ * Synchronizes ticket metadata (lastMessageAt, lastMessageSnippet, chatMessagesCount)
+ * from incoming persisted messages without double-counting duplicates or regressing older state.
+ */
+export function syncTicketsMetadataFromMessages(
+  tickets: Ticket[],
+  incomingMessages: TicketMessage[],
+  mergedMessages: TicketMessage[]
+): Ticket[] {
+  if (!Array.isArray(tickets) || tickets.length === 0) return tickets;
+  if (!Array.isArray(incomingMessages) || incomingMessages.length === 0) return tickets;
+
+  const persistedIncoming = incomingMessages.filter(m => m && !isOptimisticDraftMessage(m));
+  if (persistedIncoming.length === 0) return tickets;
+
+  // Map canonical ticket id and WO number -> ticket index
+  const idToIdx = new Map<string, number>();
+  const woToIdx = new Map<string, number>();
+  tickets.forEach((t, idx) => {
+    if (!t) return;
+    if (t.id) idToIdx.set(String(t.id), idx);
+    const woUpper = String(t.woNumber || '').trim().toUpperCase();
+    if (woUpper) woToIdx.set(woUpper, idx);
+  });
+
+  const resolveIdx = (m: TicketMessage): number => {
+    if (m.ticketId && idToIdx.has(String(m.ticketId))) return idToIdx.get(String(m.ticketId))!;
+    const woUpper = String(m.woNumber || '').trim().toUpperCase();
+    if (woUpper && woToIdx.has(woUpper)) return woToIdx.get(woUpper)!;
+    return -1;
+  };
+
+  // Group latest persisted incoming message per ticket index
+  const latestByIdx = new Map<number, TicketMessage>();
+  for (const m of persistedIncoming) {
+    const idx = resolveIdx(m);
+    if (idx < 0) continue;
+    const prevLatest = latestByIdx.get(idx);
+    if (!prevLatest) {
+      latestByIdx.set(idx, m);
+      continue;
+    }
+    const prevMs = toSafeMessageTimestampMs(prevLatest.timestamp);
+    const nextMs = toSafeMessageTimestampMs(m.timestamp);
+    if (nextMs > prevMs || (nextMs === prevMs && String(m.id || '') > String(prevLatest.id || ''))) {
+      latestByIdx.set(idx, m);
+    }
+  }
+  if (latestByIdx.size === 0) return tickets;
+
+  // Count unique persisted messages per affected ticket index from deduplicated mergedMessages
+  const uniqueKeysByIdx = new Map<number, Set<string>>();
+  for (const m of mergedMessages) {
+    if (!m || isOptimisticDraftMessage(m)) continue;
+    const idx = resolveIdx(m);
+    if (idx < 0 || !latestByIdx.has(idx)) continue;
+    let keys = uniqueKeysByIdx.get(idx);
+    if (!keys) {
+      keys = new Set<string>();
+      uniqueKeysByIdx.set(idx, keys);
+    }
+    const dedupeKey = m.id ? `id:${m.id}` : m.clientMessageId ? `client:${m.clientMessageId}` : '';
+    if (dedupeKey) keys.add(dedupeKey);
+  }
+
+  let nextTickets: Ticket[] | null = null;
+  for (const [idx, latestMsg] of latestByIdx.entries()) {
+    const existingTicket = tickets[idx];
+    if (!existingTicket) continue;
+
+    const existingLastMs = toSafeMessageTimestampMs(existingTicket.lastMessageAt);
+    const incomingLastMs = toSafeMessageTimestampMs(latestMsg.timestamp);
+    const snippet = formatMessageMetadataSnippet(latestMsg);
+    const observedCount = uniqueKeysByIdx.get(idx)?.size || 0;
+    const existingCount = Math.max(0, Number(existingTicket.chatMessagesCount) || 0);
+    const nextCount = Math.max(existingCount, observedCount);
+
+    const isStrictlyNewer = incomingLastMs > existingLastMs;
+    const isSameTsMissingSnippet =
+      incomingLastMs > 0 &&
+      incomingLastMs === existingLastMs &&
+      !String(existingTicket.lastMessageSnippet || '').trim() &&
+      Boolean(snippet);
+
+    const nextLastMessageAt = isStrictlyNewer ? latestMsg.timestamp : existingTicket.lastMessageAt;
+    const nextSnippet =
+      isStrictlyNewer && snippet
+        ? snippet
+        : isSameTsMissingSnippet
+        ? snippet
+        : existingTicket.lastMessageSnippet;
+
+    const changed =
+      nextCount !== existingCount ||
+      nextLastMessageAt !== existingTicket.lastMessageAt ||
+      nextSnippet !== existingTicket.lastMessageSnippet;
+
+    if (changed) {
+      if (!nextTickets) nextTickets = [...tickets];
+      nextTickets[idx] = {
+        ...existingTicket,
+        chatMessagesCount: nextCount,
+        lastMessageAt: nextLastMessageAt,
+        lastMessageSnippet: nextSnippet
+      };
+    }
+  }
+
+  return nextTickets || tickets;
+}
+
+export interface PreviewUrlRegistry {
+  track: (url: string | null | undefined) => string | null;
+  revoke: (url: string | null | undefined) => void;
+  revokeIfUnused: (url: string | null | undefined, isStillReferenced: (u: string) => boolean) => void;
+  revokeAll: () => void;
+  has: (url: string | null | undefined) => boolean;
+  size: () => number;
+}
+
+export function createPreviewUrlRegistry(
+  revokeImpl: (url: string) => void = url => {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  }
+): PreviewUrlRegistry {
+  const owned = new Set<string>();
+  const isBlobUrl = (url?: string | null): url is string =>
+    typeof url === 'string' && url.startsWith('blob:');
+
+  const safeRevoke = (url: string) => {
+    if (!owned.has(url)) return;
+    owned.delete(url);
+    try {
+      revokeImpl(url);
+    } catch {
+      // Ignore already-invalid object URL errors during cleanup
+    }
+  };
+
+  return {
+    track(url) {
+      if (!isBlobUrl(url)) return null;
+      owned.add(url);
+      return url;
+    },
+    revoke(url) {
+      if (!isBlobUrl(url)) return;
+      safeRevoke(url);
+    },
+    revokeIfUnused(url, isStillReferenced) {
+      if (!isBlobUrl(url) || !owned.has(url)) return;
+      if (isStillReferenced(url)) return;
+      safeRevoke(url);
+    },
+    revokeAll() {
+      const urls = Array.from(owned);
+      owned.clear();
+      for (const url of urls) {
+        try {
+          revokeImpl(url);
+        } catch {
+          // Ignore already-invalid object URL errors during cleanup
+        }
+      }
+    },
+    has(url) {
+      return isBlobUrl(url) && owned.has(url);
+    },
+    size() {
+      return owned.size;
+    }
+  };
+}
+

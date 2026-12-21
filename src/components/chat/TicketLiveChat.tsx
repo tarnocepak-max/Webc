@@ -9,6 +9,7 @@ import { LiveChatMessageStream } from './LiveChatMessageStream';
 import { LiveChatComposer } from './LiveChatComposer';
 import { GeoTagCameraModal } from '../camera/GeoTagCameraModal';
 import { dataUrlToJpegFile } from '../../utils/cameraCrop';
+import { createPreviewUrlRegistry } from './liveChatStateHelpers';
 
 interface TicketLiveChatProps {
   ticket: Ticket;
@@ -66,6 +67,11 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
 
   const draftsByTicketRef = useRef<Map<string, { text: string; attachments: ChatAttachment[] }>>(new Map());
   const prevTicketIdRef = useRef<string>(ticket.id);
+  const currentTicketIdRef = useRef<string>(ticket.id);
+  const inputTextRef = useRef<string>(inputText);
+  const pendingAttachmentsRef = useRef<ChatAttachment[]>(pendingAttachments);
+  const isMountedRef = useRef<boolean>(true);
+  const previewUrlRegistryRef = useRef(createPreviewUrlRegistry());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const prevMsgCountRef = useRef(0);
@@ -117,11 +123,63 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
 
   const messages = getMessagesForTicket(ticket.id);
 
+  currentTicketIdRef.current = ticket.id;
+  inputTextRef.current = inputText;
+  pendingAttachmentsRef.current = pendingAttachments;
+
+  const isPreviewUrlStillReferenced = (url: string, excludeAttachmentIds?: Set<string>): boolean => {
+    const matches = (a: ChatAttachment) =>
+      a.url === url && (!excludeAttachmentIds || !excludeAttachmentIds.has(a.id));
+    if (pendingAttachmentsRef.current.some(matches)) return true;
+    for (const draft of draftsByTicketRef.current.values()) {
+      if (draft.attachments.some(matches)) return true;
+    }
+    return false;
+  };
+
+  const applyDraftAttachmentUpdate = (
+    targetTicketId: string,
+    updater: (list: ChatAttachment[]) => ChatAttachment[]
+  ) => {
+    if (!isMountedRef.current) return;
+    if (currentTicketIdRef.current === targetTicketId) {
+      setPendingAttachments(prev => {
+        const next = updater(prev);
+        pendingAttachmentsRef.current = next;
+        const currentDraft = draftsByTicketRef.current.get(targetTicketId);
+        draftsByTicketRef.current.set(targetTicketId, {
+          text: currentDraft?.text ?? inputTextRef.current,
+          attachments: next
+        });
+        return next;
+      });
+    } else {
+      const existingDraft = draftsByTicketRef.current.get(targetTicketId);
+      if (existingDraft) {
+        draftsByTicketRef.current.set(targetTicketId, {
+          ...existingDraft,
+          attachments: updater(existingDraft.attachments)
+        });
+      }
+    }
+  };
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      previewUrlRegistryRef.current.revokeAll();
+    };
+  }, []);
+
   // Preserve & restore per-ticket unsent draft + reset pagination state
   useEffect(() => {
     const prevId = prevTicketIdRef.current;
     if (prevId && prevId !== ticket.id) {
-      draftsByTicketRef.current.set(prevId, { text: inputText, attachments: pendingAttachments });
+      draftsByTicketRef.current.set(prevId, {
+        text: inputTextRef.current,
+        attachments: pendingAttachmentsRef.current
+      });
       const restored = draftsByTicketRef.current.get(ticket.id);
       setInputText(restored?.text || '');
       setPendingAttachments(restored?.attachments || []);
@@ -145,8 +203,9 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     setMessagesLoadError(null);
 
     void refreshMessagesForTicket(ticket.id, { signal: controller.signal }).then(res => {
-      if (controller.signal.aborted || res.aborted || seq !== fetchSeqRef.current) return;
+      if (controller.signal.aborted || seq !== fetchSeqRef.current) return;
       setIsLoadingMessages(false);
+      if (res.aborted) return;
       if (res.ok === false) {
         setMessagesLoadError(res.error || 'Gagal memuat percakapan dari server.');
       } else {
@@ -247,8 +306,10 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
       return;
     }
 
+    const targetTicketId = ticket.id;
     const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
     const localPreviewUrl = URL.createObjectURL(file);
+    previewUrlRegistryRef.current.track(localPreviewUrl);
     const uploadingPlaceholder: ChatAttachment = {
       id: tempId,
       type: 'image',
@@ -258,17 +319,34 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
       mimeType: file.type,
       uploadStatus: 'uploading'
     };
-    setPendingAttachments(prev => [...prev, uploadingPlaceholder]);
+    applyDraftAttachmentUpdate(targetTicketId, prev => [...prev, uploadingPlaceholder]);
 
-    uploadChatAttachment(ticket.id, file)
+    uploadChatAttachment(targetTicketId, file)
       .then(res => {
+        if (!isMountedRef.current) {
+          previewUrlRegistryRef.current.revoke(localPreviewUrl);
+          return;
+        }
         if (res.success && res.attachment) {
-          setPendingAttachments(prev =>
-            prev.map(att => (att.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : att))
-          );
+          let replacedRemovedOrUploaded = false;
+          applyDraftAttachmentUpdate(targetTicketId, prev => {
+            const exists = prev.some(att => att.id === tempId);
+            if (!exists) {
+              replacedRemovedOrUploaded = true;
+              return prev;
+            }
+            replacedRemovedOrUploaded = true;
+            return prev.map(att => (att.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : att));
+          });
+          if (replacedRemovedOrUploaded && res.attachment.url !== localPreviewUrl) {
+            const excludeIds = new Set([tempId]);
+            previewUrlRegistryRef.current.revokeIfUnused(localPreviewUrl, u =>
+              isPreviewUrlStillReferenced(u, excludeIds)
+            );
+          }
           toast.info(`Foto ${file.name} siap dikirim.`, 'Lampiran Terunggah');
         } else {
-          setPendingAttachments(prev =>
+          applyDraftAttachmentUpdate(targetTicketId, prev =>
             prev.map(att =>
               att.id === tempId
                 ? { ...att, uploadStatus: 'failed', error: res.error || 'Gagal upload' }
@@ -279,7 +357,8 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         }
       })
       .catch(() => {
-        setPendingAttachments(prev =>
+        if (!isMountedRef.current) return;
+        applyDraftAttachmentUpdate(targetTicketId, prev =>
           prev.map(att =>
             att.id === tempId ? { ...att, uploadStatus: 'failed', error: 'Koneksi upload gagal' } : att
           )
@@ -299,7 +378,16 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   };
 
   const handleRemovePendingAttachment = (id: string) => {
-    setPendingAttachments(prev => prev.filter(att => att.id !== id));
+    const targetTicketId = currentTicketIdRef.current;
+    const removed = pendingAttachmentsRef.current.find(att => att.id === id);
+    applyDraftAttachmentUpdate(targetTicketId, prev => prev.filter(att => att.id !== id));
+    if (removed?.url) {
+      const excludeIds = new Set([id]);
+      previewUrlRegistryRef.current.revokeIfUnused(removed.url, u =>
+        isPreviewUrlStillReferenced(u, excludeIds)
+      );
+      setZoomImage(prev => (prev === removed.url ? null : prev));
+    }
   };
 
   const hasValidCategory = Boolean(
@@ -350,31 +438,71 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
 
     if (!inputText.trim() && readyAttachments.length === 0) return;
 
+    const sendTicketId = ticket.id;
+    const sentText = inputText.trim();
+    const sentAttachments = readyAttachments;
+    const sentAttachmentIds = new Set(sentAttachments.map(a => a.id));
+    const sentCategory = hasValidCategory ? selectedCategory : undefined;
+
     if (typingIdleTimerRef.current) window.clearTimeout(typingIdleTimerRef.current);
-    sendTypingIndicator(ticket.id, false).catch(() => {});
+    sendTypingIndicator(sendTicketId, false).catch(() => {});
 
     setIsSubmitting(true);
     try {
       const result = await sendTicketMessage(
-        ticket.id,
-        inputText.trim(),
-        readyAttachments,
-        hasValidCategory ? selectedCategory : undefined
+        sendTicketId,
+        sentText,
+        sentAttachments,
+        sentCategory
       );
 
       if (result.success) {
-        setInputText('');
-        setPendingAttachments([]);
-        draftsByTicketRef.current.delete(ticket.id);
-        setErrorMessage(null);
+        if (currentTicketIdRef.current === sendTicketId) {
+          setInputText('');
+          setPendingAttachments(prev => {
+            const next = prev.filter(att => !sentAttachmentIds.has(att.id));
+            pendingAttachmentsRef.current = next;
+            return next;
+          });
+          draftsByTicketRef.current.delete(sendTicketId);
+          setErrorMessage(null);
+        } else {
+          const otherDraft = draftsByTicketRef.current.get(sendTicketId);
+          if (otherDraft) {
+            const remaining = otherDraft.attachments.filter(att => !sentAttachmentIds.has(att.id));
+            if (otherDraft.text.trim() === sentText && remaining.length === 0) {
+              draftsByTicketRef.current.delete(sendTicketId);
+            } else {
+              draftsByTicketRef.current.set(sendTicketId, {
+                text: otherDraft.text.trim() === sentText ? '' : otherDraft.text,
+                attachments: remaining
+              });
+            }
+          }
+        }
+        sentAttachments.forEach(att => {
+          if (att.url) {
+            previewUrlRegistryRef.current.revokeIfUnused(att.url, u =>
+              isPreviewUrlStillReferenced(u, sentAttachmentIds)
+            );
+          }
+        });
       } else {
         const err = result.error || 'Gagal mengirim pesan.';
-        setErrorMessage(err);
+        if (currentTicketIdRef.current === sendTicketId) {
+          setErrorMessage(err);
+          setTimeout(() => {
+            if (isMountedRef.current && currentTicketIdRef.current === sendTicketId) {
+              setErrorMessage(null);
+            }
+          }, 4000);
+        }
         toast.error(err, 'Gagal Mengirim');
-        setTimeout(() => setErrorMessage(null), 4000);
       }
     } finally {
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 

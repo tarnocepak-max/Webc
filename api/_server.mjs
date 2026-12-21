@@ -19423,15 +19423,22 @@ function normalizeDaerahLabel(raw) {
 }
 
 // server/reverseGeocodeService.ts
-var CACHE_TTL_MS = 15 * 60 * 1e3;
+var REVERSE_GEOCODE_CACHE_TTL_MS = 15 * 60 * 1e3;
+var REVERSE_GEOCODE_ADDRESS_PRECISION = 5;
+var REVERSE_GEOCODE_AREA_PRECISION = 3;
+var CACHE_TTL_MS = REVERSE_GEOCODE_CACHE_TTL_MS;
 var MAX_CACHE_ENTRIES = 1e3;
 var NOMINATIM_MIN_INTERVAL_MS = 1050;
 var NOMINATIM_TIMEOUT_MS = 4e3;
-var reverseGeocodeCache = /* @__PURE__ */ new Map();
+var reverseGeocodeAreaCache = /* @__PURE__ */ new Map();
+var reverseGeocodeAddressCache = /* @__PURE__ */ new Map();
 var nominatimThrottleTail = Promise.resolve();
 var lastNominatimRequestAtMs = 0;
 function buildReverseGeocodeCacheKey(lat, lng) {
-  return `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  return `${lat.toFixed(REVERSE_GEOCODE_ADDRESS_PRECISION)},${lng.toFixed(REVERSE_GEOCODE_ADDRESS_PRECISION)}`;
+}
+function buildReverseGeocodeAreaCacheKey(lat, lng) {
+  return `${lat.toFixed(REVERSE_GEOCODE_AREA_PRECISION)},${lng.toFixed(REVERSE_GEOCODE_AREA_PRECISION)}`;
 }
 function validateReverseGeocodeCoordinates(rawLat, rawLng) {
   if (rawLat === void 0 || rawLat === null || rawLat === "" || rawLng === void 0 || rawLng === null || rawLng === "") {
@@ -19449,6 +19456,92 @@ function validateReverseGeocodeCoordinates(rawLat, rawLng) {
     return { valid: false, error: "Koordinat (0, 0) tidak valid untuk reverse geocoding." };
   }
   return { valid: true, latitude, longitude };
+}
+function normalizeAdminComparisonKey(value) {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().replace(
+    /^(?:kelurahan|kel|desa|ds|kecamatan|kec|kota administrasi|kota adm|kotamadya|kodya|kota|kabupaten|kab|provinsi|prov)\s+/i,
+    ""
+  ).trim();
+}
+function cleanAddressComponent(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.replace(/\s+/g, " ").replace(/^[,;\s]+|[,;\s]+$/g, "").trim();
+  if (!cleaned || !isMeaningfulAddressValue(cleaned)) return "";
+  return cleaned.replace(/^kota\s+administrasi\s+/i, "Kota ").replace(/^kota\s+adm\.?\s+/i, "Kota ");
+}
+function pickAddressComponent(address, key) {
+  return cleanAddressComponent(address[key]);
+}
+function formatNominatimAddress(address) {
+  if (!address || typeof address !== "object") {
+    return null;
+  }
+  const houseNumber = pickAddressComponent(address, "house_number");
+  const road = pickAddressComponent(address, "road");
+  const residential = pickAddressComponent(address, "residential");
+  const neighbourhood = pickAddressComponent(address, "neighbourhood");
+  const suburb = pickAddressComponent(address, "suburb");
+  const cityDistrict = pickAddressComponent(address, "city_district");
+  const city = pickAddressComponent(address, "city");
+  const county = pickAddressComponent(address, "county");
+  const state = pickAddressComponent(address, "state");
+  const postcode = pickAddressComponent(address, "postcode");
+  const country = pickAddressComponent(address, "country");
+  let streetLine = "";
+  if (road && houseNumber) {
+    const roadNorm = road.toLowerCase();
+    const numNorm = houseNumber.toLowerCase().replace(/^no\.?\s*/i, "").trim();
+    const roadHasHouseNo = numNorm.length > 0 && new RegExp(`(?:^|\\b)${numNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\b|$)`).test(roadNorm);
+    if (roadHasHouseNo) {
+      streetLine = road;
+    } else if (/^no\.?\s/i.test(houseNumber)) {
+      streetLine = `${road} ${houseNumber}`;
+    } else {
+      streetLine = `${road} No. ${houseNumber}`;
+    }
+  } else if (road) {
+    streetLine = road;
+  } else if (houseNumber) {
+    streetLine = /^no\.?\s/i.test(houseNumber) ? houseNumber : `No. ${houseNumber}`;
+  }
+  const parts = [];
+  const seenKeys = /* @__PURE__ */ new Set();
+  const pushUnique = (rawValue) => {
+    const val = rawValue.trim();
+    if (!val) return;
+    const key = normalizeAdminComparisonKey(val);
+    if (!key || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    parts.push(val);
+  };
+  pushUnique(streetLine);
+  pushUnique(residential);
+  pushUnique(neighbourhood);
+  pushUnique(suburb);
+  pushUnique(cityDistrict);
+  pushUnique(city);
+  pushUnique(county);
+  if (state) {
+    const stateKey = normalizeAdminComparisonKey(state);
+    if (stateKey && !seenKeys.has(stateKey)) {
+      seenKeys.add(stateKey);
+      if (postcode && !seenKeys.has(normalizeAdminComparisonKey(postcode))) {
+        seenKeys.add(normalizeAdminComparisonKey(postcode));
+        parts.push(`${state} ${postcode}`);
+      } else {
+        parts.push(state);
+      }
+    } else if (postcode) {
+      pushUnique(postcode);
+    }
+  } else if (postcode) {
+    pushUnique(postcode);
+  }
+  pushUnique(country);
+  if (parts.length === 0) {
+    return null;
+  }
+  return parts.join(", ");
 }
 function mapNominatimAddressToArea(address) {
   if (!address || typeof address !== "object") {
@@ -19487,31 +19580,49 @@ async function waitForNominatimSlot(minIntervalMs = NOMINATIM_MIN_INTERVAL_MS) {
     release();
   }
 }
-function setCacheEntry(key, entry) {
-  if (reverseGeocodeCache.size >= MAX_CACHE_ENTRIES && !reverseGeocodeCache.has(key)) {
-    const oldestKey = reverseGeocodeCache.keys().next().value;
+function setBoundedCacheEntry(cache, key, entry) {
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    const oldestKey = cache.keys().next().value;
     if (oldestKey !== void 0) {
-      reverseGeocodeCache.delete(oldestKey);
+      cache.delete(oldestKey);
     }
   }
-  reverseGeocodeCache.set(key, entry);
+  cache.set(key, entry);
 }
 async function reverseGeocodeCoordinates(latitude, longitude, options) {
   const provider = String(options?.provider || process.env.GEOCODER_PROVIDER || "nominatim").trim().toLowerCase();
-  const cacheKey = buildReverseGeocodeCacheKey(latitude, longitude);
-  const cachedEntry = reverseGeocodeCache.get(cacheKey);
-  if (cachedEntry && cachedEntry.expiresAt > Date.now() && cachedEntry.provider === provider) {
-    return {
-      kecamatan: cachedEntry.kecamatan,
-      daerah: cachedEntry.daerah,
-      cached: true,
-      provider
-    };
+  const includeAddress = options?.includeAddress !== false;
+  const addressCacheKey = buildReverseGeocodeCacheKey(latitude, longitude);
+  const areaCacheKey = buildReverseGeocodeAreaCacheKey(latitude, longitude);
+  const now = Date.now();
+  if (includeAddress) {
+    const cachedAddress = reverseGeocodeAddressCache.get(addressCacheKey);
+    if (cachedAddress && cachedAddress.expiresAt > now && cachedAddress.provider === provider) {
+      return {
+        kecamatan: cachedAddress.kecamatan,
+        daerah: cachedAddress.daerah,
+        address: cachedAddress.address,
+        cached: true,
+        provider
+      };
+    }
+  } else {
+    const cachedArea = reverseGeocodeAreaCache.get(areaCacheKey);
+    if (cachedArea && cachedArea.expiresAt > now && cachedArea.provider === provider) {
+      return {
+        kecamatan: cachedArea.kecamatan,
+        daerah: cachedArea.daerah,
+        address: null,
+        cached: true,
+        provider
+      };
+    }
   }
   if (provider !== "nominatim") {
     return {
       kecamatan: null,
       daerah: null,
+      address: null,
       cached: false,
       provider,
       degraded: true
@@ -19541,6 +19652,7 @@ async function reverseGeocodeCoordinates(latitude, longitude, options) {
       return {
         kecamatan: null,
         daerah: null,
+        address: null,
         cached: false,
         provider,
         degraded: true
@@ -19548,15 +19660,25 @@ async function reverseGeocodeCoordinates(latitude, longitude, options) {
     }
     const payload = await response.json().catch(() => null);
     const mapped = mapNominatimAddressToArea(payload?.address);
-    setCacheEntry(cacheKey, {
+    const formattedAddress = formatNominatimAddress(payload?.address);
+    const expiresAt = Date.now() + CACHE_TTL_MS;
+    setBoundedCacheEntry(reverseGeocodeAreaCache, areaCacheKey, {
       kecamatan: mapped.kecamatan,
       daerah: mapped.daerah,
       provider,
-      expiresAt: Date.now() + CACHE_TTL_MS
+      expiresAt
+    });
+    setBoundedCacheEntry(reverseGeocodeAddressCache, addressCacheKey, {
+      kecamatan: mapped.kecamatan,
+      daerah: mapped.daerah,
+      address: formattedAddress,
+      provider,
+      expiresAt
     });
     return {
       kecamatan: mapped.kecamatan,
       daerah: mapped.daerah,
+      address: includeAddress ? formattedAddress : null,
       cached: false,
       provider
     };
@@ -19564,6 +19686,7 @@ async function reverseGeocodeCoordinates(latitude, longitude, options) {
     return {
       kecamatan: null,
       daerah: null,
+      address: null,
       cached: false,
       provider,
       degraded: true
@@ -32465,16 +32588,14 @@ async function createBulkOperationJobRecord(bridge, input) {
       );
     }
     for (let i = 0; i < batches.length; i += 200) {
-      const slice = batches.slice(i, i + 200).map((b) => ({
+      const cleanSlice = batches.slice(i, i + 200).map((b) => ({
         id: b.id,
         job_id: b.jobId,
         batch_number: b.batchNumber,
         item_count: b.itemCount,
         status: b.status,
-        created_at: void 0,
         updated_at: nowIso
       }));
-      const cleanSlice = slice.map(({ created_at: _unused, ...rest }) => rest);
       const { error: batchErr } = await client.from("bulk_operation_batches").insert(cleanSlice);
       if (batchErr) {
         throw new BulkJobPersistenceError(
@@ -62953,11 +63074,15 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           code: "INVALID_COORDINATES"
         });
       }
-      const result = await reverseGeocodeCoordinates(validation.latitude, validation.longitude);
+      const includeAddress = String(req.query.scope || "").trim().toLowerCase() !== "area";
+      const result = await reverseGeocodeCoordinates(validation.latitude, validation.longitude, {
+        includeAddress
+      });
       return res.json({
         success: true,
         kecamatan: result.kecamatan,
         daerah: result.daerah,
+        address: result.address,
         cached: result.cached,
         provider: result.provider
       });
@@ -62966,6 +63091,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         success: true,
         kecamatan: null,
         daerah: null,
+        address: null,
         cached: false,
         provider: String(process.env.GEOCODER_PROVIDER || "nominatim")
       });
